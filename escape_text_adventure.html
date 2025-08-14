@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Escape: A Tiny Text Adventure</title>
+  <style>
+    :root {
+      --bg:#0f1221;
+      --panel:#161a2e;
+      --accent:#8cf;
+      --muted:#aab3c7;
+      --ok:#7ee787;
+      --warn:#ffd866;
+      --bad:#ff6b6b;
+      --ink:#e6ecff;
+    }
+    * { box-sizing:border-box; }
+    html, body { height:100%; margin:0; }
+    body {
+      background: radial-gradient(1000px 700px at 30% -10%, #1b2042 0%, var(--bg) 60%) no-repeat, var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      display:flex; align-items:center; justify-content:center; padding: 18px;
+    }
+    .wrap {
+      width: min(820px, 100%);
+      background: linear-gradient(180deg, rgba(255,255,255,0.03), transparent 160px), var(--panel);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+      overflow: hidden;
+    }
+    header {
+      display:flex; align-items:center; gap:12px;
+      padding:14px 16px; border-bottom:1px solid rgba(255,255,255,0.06);
+      background: rgba(255,255,255,0.02);
+      backdrop-filter: blur(6px);
+      position:sticky; top:0; z-index:10;
+    }
+    header h1 {
+      font-size: 18px; margin:0; letter-spacing:0.2px; font-weight:700;
+    }
+    header .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 18px var(--accent); }
+    .game {
+      display:grid; grid-template-columns: 1fr 280px; gap: 0; min-height: 60vh;
+    }
+    @media (max-width: 800px) {
+      .game { grid-template-columns: 1fr; }
+      aside { order: -1; border-left:none; border-bottom:1px solid rgba(255,255,255,0.06); }
+    }
+    main { padding: 16px; }
+    #log {
+      height: 50vh; max-height: 60vh; overflow:auto;
+      padding-right: 4px; line-height:1.5;
+      scroll-behavior: smooth;
+    }
+    .msg { margin: 0 0 12px 0; white-space: pre-wrap; }
+    .msg.you { color: var(--muted); }
+    .msg.sys { color: var(--ink); }
+    .msg.ok { color: var(--ok); }
+    .msg.bad { color: var(--bad); }
+    .msg.hint { color: var(--warn); }
+    .inputbar {
+      display:flex; gap:10px; margin-top: 12px;
+    }
+    .inputbar input {
+      flex:1; padding: 12px 14px; border-radius: 12px;
+      background: #0f1328; border:1px solid rgba(255,255,255,0.08);
+      color: var(--ink); font-size: 16px; outline: none;
+    }
+    .inputbar button {
+      border:none; padding: 12px 14px; border-radius: 12px; cursor: pointer;
+      background: var(--accent); color:#07101a; font-weight:700; letter-spacing:0.3px;
+    }
+    aside {
+      border-left:1px solid rgba(255,255,255,0.06);
+      padding: 12px 12px 16px 12px;
+      background: rgba(6,10,25,0.35);
+    }
+    .pill {
+      display:inline-block; padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,0.1);
+      color:var(--muted); margin: 0 6px 6px 0; font-size: 12px;
+    }
+    .section { margin-bottom: 12px; }
+    .section h3 { margin: 10px 0 8px; font-size: 12px; letter-spacing: 0.2px; color: var(--muted); text-transform: uppercase; }
+    .grid { display:flex; flex-wrap:wrap; gap:6px; }
+    .footer {
+      font-size: 12px; color: var(--muted); padding: 12px 16px; border-top:1px solid rgba(255,255,255,0.06);
+      background: rgba(255,255,255,0.02);
+    }
+    code.kbd { background:#0d1226; border:1px solid rgba(255,255,255,0.08); padding:2px 6px; border-radius:6px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="dot" aria-hidden="true"></div>
+      <h1>Escape — A Tiny Text Adventure</h1>
+    </header>
+    <div class="game">
+      <main>
+        <div id="log" role="log" aria-live="polite"></div>
+        <div class="inputbar">
+          <input id="cmd" placeholder="Type commands like: look, go north, take key, use key on door, inventory, help" autocomplete="off" />
+          <button id="send">Enter</button>
+        </div>
+      </main>
+      <aside>
+        <div class="section">
+          <h3>Goal</h3>
+          <div>Get out of the locked apartment and reach the street.</div>
+        </div>
+        <div class="section">
+          <h3>Quick Commands</h3>
+          <div class="grid">
+            <span class="pill">look</span>
+            <span class="pill">examine &lt;thing&gt;</span>
+            <span class="pill">go north/south/east/west</span>
+            <span class="pill">take &lt;item&gt;</span>
+            <span class="pill">use &lt;item&gt; on &lt;target&gt;</span>
+            <span class="pill">inventory</span>
+            <span class="pill">save</span>
+            <span class="pill">load</span>
+            <span class="pill">restart</span>
+            <span class="pill">help</span>
+          </div>
+        </div>
+        <div class="section">
+          <h3>Hints</h3>
+          <div class="grid">
+            <span class="pill">Loose vent covers hide things.</span>
+            <span class="pill">Coffee + magnet = grabber.</span>
+            <span class="pill">Sticky note code.</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="footer">
+      A mini game that runs fully offline in your browser. Progress auto-saves when you type <code class="kbd">save</code>.
+    </div>
+  </div>
+
+<script>
+(() => {
+  // --- Simple game engine ---
+  const elLog = document.getElementById('log');
+  const elCmd = document.getElementById('cmd');
+  const elSend = document.getElementById('send');
+
+  const state = {
+    here: 'bedroom',
+    flags: {},
+    inventory: [],
+    version: 1
+  };
+
+  // World definition
+  const world = {
+    bedroom: {
+      name:'Bedroom',
+      desc: () => {
+        let d = "Your cramped bedroom. A rumpled bed, a flickering lamp, and a humming vent near the floor. A door leads east.\n";
+        if (!has('paper_note')) d += "A sticky note clings to the lamp: \"coffee? 12-3-5\"";
+        return d;
+      },
+      exits: { east:'hall' },
+      items: ['paper_note','vent_cover']
+    },
+    hall: {
+      name:'Hallway',
+      desc: () => {
+        let d = "A narrow hall with a scuffed rug. The front door to the north is locked. The kitchen lies west. Your bedroom is back east.";
+        return d;
+      },
+      exits: { west:'kitchen', east:'bedroom', north:'door_locked' },
+      items: ['rug']
+    },
+    kitchen: {
+      name:'Kitchen',
+      desc: () => {
+        let d = "A tiny kitchen: sink, cold coffee mug, fridge, and a junk drawer.";
+        if (!flag('drawer_open')) d += " The drawer is stuck.";
+        return d;
+      },
+      exits: { east:'hall' },
+      items: ['coffee','fridge','drawer']
+    },
+    door_locked: {
+      name:'Front Door',
+      desc: () => {
+        let d = "The heavy front door with a keypad lock. Beyond it lies freedom.";
+        if (!flag('door_open')) d += " It's locked with a 3-digit code.";
+        return d;
+      },
+      exits: { south:'hall', north: () => flag('door_open') ? 'street' : null },
+      items: ['keypad','peephole']
+    },
+    street: {
+      name:'Street',
+      desc: () => "You push into the cool night. Neon buzzes. You made it out. Type 'restart' to play again.",
+      exits: {},
+      items: []
+    }
+  };
+
+  // Item definitions
+  const items = {
+    paper_note: {
+      name:'sticky note',
+      take:true,
+      desc: () => "Smeared ink reads: \"coffee? 12-3-5\". Maybe it's not about drinks."
+    },
+    vent_cover: {
+      name:'vent cover',
+      take:false,
+      desc: () => "A loose vent cover with two missing screws. Something gleams just out of reach inside.",
+      use: (withItem) => {
+        if (withItem === 'magnet_grabber' || withItem === 'spoon_magnet') {
+          addMsg("You fish out a small key from the vent.", 'ok');
+          addInv('tiny_key');
+          setFlag('vent_looted', true);
+          return true;
+        }
+        return false;
+      }
+    },
+    rug: {
+      name:'rug',
+      take:false,
+      desc: () => {
+        if (!flag('rug_rolled')) return "A scuffed rug. Something small pokes a corner up.";
+        return "The rug is rolled. A floorboard looks loose.";
+      },
+      use: (withItem) => {
+        if (withItem === 'hands') {
+          if (!flag('rug_rolled')) {
+            setFlag('rug_rolled', true);
+            addMsg("You roll the rug and reveal a loose floorboard.", 'ok');
+            return true;
+          }
+        }
+        return false;
+      }
+    },
+    fridge: {
+      name:'fridge',
+      take:false,
+      desc: () => "Mostly empty. A magnet shaped like a cat clings to the door.",
+      use: (withItem) => false
+    },
+    drawer: {
+      name:'drawer',
+      take:false,
+      desc: () => flag('drawer_open') ? "The junk drawer is open. Paperclips, tape, a spoon." : "A swollen wooden drawer. It's stuck.",
+      use: (withItem) => {
+        if (!flag('drawer_open') && (withItem === 'coffee')) {
+          setFlag('drawer_open', true);
+          addMsg("You pour some coffee along the rails. It loosens up. The drawer opens.", 'ok');
+          addInv('spoon');
+          addInv('tape');
+          return true;
+        }
+        return false;
+      }
+    },
+    coffee: {
+      name:'coffee mug',
+      take:true,
+      desc: () => "Cold coffee. Still useful as a liquid."
+    },
+    spoon: {
+      name:'spoon',
+      take:true,
+      desc: () => "A slightly bent spoon. MacGyver would be proud."
+    },
+    tape: {
+      name:'tape',
+      take:true,
+      desc: () => "Clear tape. Sticky but weak."
+    },
+    magnet: {
+      name:'cat magnet',
+      take:true,
+      desc: () => "A fridge magnet shaped like a cat."
+    },
+    tiny_key: {
+      name:'tiny key',
+      take:true,
+      desc: () => "A very small key. Not for the door, probably for a lockbox."
+    },
+    peephole: {
+      name:'peephole',
+      take:false,
+      desc: () => "You peer through: the neighbor's door has a sticky note: 5 3 2. Huh."
+    },
+    keypad: {
+      name:'keypad',
+      take:false,
+      desc: () => "A simple keypad waiting for three digits. Try: use keypad 532, for example.",
+      use: (withItem) => {
+        // withItem is code in this case
+        if (/^\d{3}$/.test(withItem)) {
+          if (withItem === doorCode()) {
+            setFlag('door_open', true);
+            addMsg("The lock clicks. The door is now unlocked to the north.", 'ok');
+            return true;
+          } else {
+            addMsg("Beep. Wrong code.", 'bad');
+            return true;
+          }
+        }
+        return false;
+      }
+    }
+  };
+
+  // Dynamic items appear when conditions are met
+  const dynamicSpawns = () => {
+    // Cat magnet appears when you 'examine fridge'
+    if (!has('magnet') && here() === 'kitchen' && !world.kitchen.items.includes('magnet')) {
+      world.kitchen.items.push('magnet');
+    }
+    // Floorboard lockbox when rug rolled
+    if (flag('rug_rolled') && !world.hall.items.includes('lockbox')) {
+      world.hall.items.push('lockbox');
+      items.lockbox = {
+        name:'lockbox',
+        take:false,
+        desc: () => flag('lockbox_open') ? "A little metal lockbox sits open, empty." : "A small lockbox with a tiny keyhole.",
+        use: (withItem) => {
+          if (withItem === 'tiny_key') {
+            setFlag('lockbox_open', true);
+            addMsg("You open the lockbox. Inside is a thin metal rod.", 'ok');
+            addInv('metal_rod');
+            return true;
+          }
+          return false;
+        }
+      };
+    }
+    // Craftable: spoon + magnet + tape -> magnet_grabber
+    if (!has('magnet_grabber') && has('spoon') && has('magnet') && has('tape')) {
+      // Allow implicit crafting on 'use spoon on magnet' or similar
+    }
+  };
+
+  function doorCode() {
+    // Note hint: "coffee? 12-3-5" and neighbor sticky: "5 3 2"
+    // The trick: read the coffee mug bottom (use coffee?) -> not necessary;
+    // We'll set final code to 532 but scrambled hints exist.
+    return '532';
+  }
+
+  // Helper functions
+  function addMsg(text, cls='sys') {
+    const p = document.createElement('div');
+    p.className = `msg ${cls}`;
+    p.textContent = text;
+    elLog.appendChild(p);
+    elLog.scrollTop = elLog.scrollHeight;
+  }
+  function here() { return state.here; }
+  function setHere(k) { state.here = k; }
+  function has(id) { return state.inventory.includes(id); }
+  function addInv(id) {
+    if (!has(id)) state.inventory.push(id);
+    // remove from room if present
+    const idx = world[here()].items.indexOf(id);
+    if (idx >= 0) world[here()].items.splice(idx,1);
+  }
+  function dropInv(id) {
+    const i = state.inventory.indexOf(id);
+    if (i>=0) state.inventory.splice(i,1);
+    world[here()].items.push(id);
+  }
+  function setFlag(k, v) { state.flags[k] = v; }
+  function flag(k) { return !!state.flags[k]; }
+
+  function listRoom() {
+    dynamicSpawns();
+    const room = world[here()];
+    addMsg(`== ${room.name} ==\n${room.desc()}`);
+    const itemsHere = room.items.filter(id => !['rug','vent_cover','peephole','keypad','fridge','drawer'].includes(id) || true);
+    if (room.items.length) {
+      const names = room.items.map(id => items[id]?.name || id).join(', ');
+      addMsg(`You see: ${names}.`, 'hint');
+    }
+    const exits = Object.keys(room.exits).filter(dir => {
+      const ex = room.exits[dir];
+      return typeof ex === 'function' ? !!ex() : !!ex;
+    }).join(', ');
+    addMsg(`Exits: ${exits || 'none'}.`, 'hint');
+  }
+
+  function normalize(s) {
+    return s.trim().toLowerCase().replace(/\s+/g,' ');
+  }
+
+  function act(command) {
+    const raw = command;
+    const s = normalize(command);
+    if (!s) return;
+
+    // Special commands
+    if (s === 'help' || s === '?') {
+      addMsg("Try verbs: look, examine <thing>, go <dir>, take <item>, use <item> on <target>, combine <a> with <b>, inventory, save, load, restart.");
+      return;
+    }
+    if (s === 'inventory' || s === 'i') {
+      if (!state.inventory.length) addMsg("Your pockets are empty.");
+      else addMsg("You carry: " + state.inventory.map(id => items[id]?.name || id).join(', ') + ".");
+      return;
+    }
+    if (s === 'look' || s === 'l') {
+      listRoom(); return;
+    }
+    if (s === 'save') {
+      localStorage.setItem('escape_save', JSON.stringify(state));
+      addMsg("Saved.", 'ok'); return;
+    }
+    if (s === 'load') {
+      const save = localStorage.getItem('escape_save');
+      if (save) {
+        const data = JSON.parse(save);
+        Object.assign(state, data);
+        addMsg("Loaded.", 'ok');
+        listRoom();
+      } else addMsg("No save found.", 'bad');
+      return;
+    }
+    if (s === 'restart') {
+      localStorage.removeItem('escape_save');
+      location.reload(); return;
+    }
+
+    addMsg("> " + raw, 'you');
+
+    // Movement
+    const mv = s.match(/^go (north|south|east|west)$/);
+    if (mv) {
+      const dir = mv[1];
+      const room = world[here()];
+      const exit = room.exits[dir];
+      const dest = (typeof exit === 'function') ? exit() : exit;
+      if (!dest) { addMsg("You bump into a locked way.", 'bad'); return; }
+      setHere(dest);
+      listRoom();
+      return;
+    }
+
+    // Examine
+    const ex = s.match(/^(examine|x|inspect|look at) (.+)$/);
+    if (ex) {
+      const target = ex[2];
+      const id = findItemId(target);
+      if (!id) { addMsg("You don't see that here.", 'bad'); return; }
+      dynamicSpawns();
+      addMsg(items[id]?.desc ? items[id].desc() : "It's unremarkable.");
+      // some examinations trigger spawns
+      if (id === 'fridge') dynamicSpawns();
+      return;
+    }
+
+    // Take
+    const tk = s.match(/^(take|get|grab|pick up) (.+)$/);
+    if (tk) {
+      const target = tk[2];
+      const id = findItemId(target);
+      if (!id) { addMsg("You can't take what you can't see.", 'bad'); return; }
+      const def = items[id];
+      if (!def || def.take === false) { addMsg("That won't budge.", 'bad'); return; }
+      addInv(id);
+      addMsg("Taken.", 'ok');
+      return;
+    }
+
+    // Use/Combine
+    // patterns: "use spoon on magnet", "use keypad 123", "combine tape with spoon"
+    let m;
+    if ((m = s.match(/^use (.+) on (.+)$/))) {
+      const a = findItemId(m[1], true);
+      const b = findItemId(m[2]);
+      if (!a) { addMsg("You don't have that.", 'bad'); return; }
+      if (!b) { addMsg("No such target here.", 'bad'); return; }
+      // crafting special cases
+      if ((a === 'spoon' && b === 'magnet') || (a === 'magnet' && b === 'spoon')) {
+        if (!has('tape')) { addMsg("You try to balance them, but they won't stick without tape.", 'bad'); return; }
+        craftMagnetGrabber();
+        return;
+      }
+      if (items[b]?.use && items[b].use(a)) return;
+      if (items[a]?.use && items[a].use(b)) return;
+      addMsg("Nothing happens.");
+      return;
+    } else if ((m = s.match(/^use (.+?) (\d{3})$/))) {
+      // e.g., "use keypad 532"
+      const target = findItemId(m[1]);
+      const code = m[2];
+      if (!target) { addMsg("Use what, where?", 'bad'); return; }
+      if (items[target]?.use && items[target].use(code)) return;
+      addMsg("That doesn't take a code.", 'bad'); return;
+    } else if ((m = s.match(/^use (.+)$/))) {
+      const a = findItemId(m[1], true) || findItemId(m[1]);
+      if (!a) { addMsg("Use what?", 'bad'); return; }
+      // Simple interactions
+      if (a === 'coffee') { addMsg("Cold but still useful for loosening things.", 'hint'); return; }
+      if (a === 'hands') { addMsg("Always available.", 'hint'); return; }
+      addMsg("You fiddle with it, but nothing useful happens.");
+      return;
+    }
+
+    if ((m = s.match(/^combine (.+) with (.+)$/))) {
+      const a = findItemId(m[1], true);
+      const b = findItemId(m[2], true);
+      if (!a || !b) { addMsg("You need to be carrying both things.", 'bad'); return; }
+      if ((a === 'spoon' && b === 'magnet') || (a === 'magnet' && b === 'spoon')) {
+        if (!has('tape')) { addMsg("You need tape.", 'bad'); return; }
+        craftMagnetGrabber();
+        return;
+      }
+      addMsg("Those don't seem to combine.");
+      return;
+    }
+
+    addMsg("I don't understand. Type 'help' for commands.", 'bad');
+  }
+
+  function craftMagnetGrabber() {
+    // optional use of coffee to bend spoon? keep it simple
+    if (!has('magnet_grabber')) {
+      // consume tape, keep spoon+magnet to keep it friendly? We'll consume tape only.
+      dropInv('tape');
+      const i = state.inventory.indexOf('tape'); if (i>=0) state.inventory.splice(i,1);
+      addInv('magnet_grabber');
+      items.magnet_grabber = {
+        name:'magnet grabber',
+        take:true,
+        desc: () => "A DIY magnet-on-a-spoon held by tape. Great for fishing metal from tight places."
+      };
+      addMsg("You tape the magnet to the spoon. Behold: a magnet grabber.", 'ok');
+    } else {
+      addMsg("You already made one.");
+    }
+  }
+
+  function findItemId(name, mustCarry=false) {
+    name = normalize(name);
+    if (name === 'me' || name === 'self' || name === 'hands') return 'hands';
+    // search inventory
+    const invMatches = state.inventory.filter(id => items[id]?.name?.includes(name) || id.includes(name));
+    if (mustCarry && invMatches.length) return invMatches[0];
+    // search room
+    const hereItems = world[here()].items;
+    const roomMatches = hereItems.filter(id => (items[id]?.name || id).toLowerCase().includes(name));
+    // also allow direct ids
+    if (!mustCarry && (roomMatches.length || invMatches.length)) {
+      return (roomMatches[0] || invMatches[0]);
+    }
+    // allow known fixed fixtures even if not listed
+    const fixed = ['vent_cover','rug','peephole','keypad','fridge','drawer'];
+    const f = fixed.find(id => (items[id]?.name || id).toLowerCase().includes(name));
+    if (!mustCarry && f) return f;
+    return null;
+  }
+
+  function start() {
+    addMsg("You wake to a power surge and a buzzing lock. The front door's keypad died with your memory of the code.", 'sys');
+    addMsg("Type 'help' for verbs. Type 'look' to take in your surroundings.", 'hint');
+    // autoload
+    const save = localStorage.getItem('escape_save');
+    if (save) {
+      try {
+        const data = JSON.parse(save);
+        if (data && data.version === state.version) {
+          Object.assign(state, data);
+          addMsg("Autosave found — type 'load' to continue, or 'restart' for a fresh run.", 'hint');
+        }
+      } catch {}
+    }
+    listRoom();
+  }
+
+  // Wire up UI
+  elSend.addEventListener('click', () => { act(elCmd.value); elCmd.value=''; elCmd.focus(); });
+  elCmd.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { act(elCmd.value); elCmd.value=''; }
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>
